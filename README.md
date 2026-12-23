@@ -107,7 +107,8 @@ Inside a note:
 | `⌘F` | find in note |
 | `⌘.` | cycle its colour |
 | `⌘T` | turn the current line into a task, or strip the checkbox off |
-| `⌘⌫` | move to Trash, with ten seconds for immediate undo |
+| `⌘⌫` | delete the current line or all lines touched by the selection |
+| `⌘K` | turn selected text into a Markdown link |
 | `⇧⌘A` | archive the note you are looking at |
 | — | every shortcut here can be rebound in Settings |
 | `⌘P` | pin the note so it stays open |
@@ -143,6 +144,19 @@ ordinary text, so the note stays plain Markdown everywhere else.
 The system emoji picker (`⌃⌘Space`) and input-method candidate windows are
 treated as part of editing: choosing a character keeps the edge note open.
 Clicking an unrelated application still dismisses an unpinned note.
+
+The note toolbar switches between the live editor, raw Markdown and a full
+[GFM](https://github.github.com/gfm/) preview. The preview renders tables,
+reference links, autolinks, task lists, and fenced code blocks. Images attached to
+the note are available offline. External images are kept offline, and web links
+open in the default browser when clicked.
+
+The live editor reveals Markdown markers on the cursor's line. Task markers
+such as `- [ ]` become the note's square checkbox immediately. Clicking it
+changes the source to `- [x]`. Fenced code shows its language and uses syntax
+colors. A fenced `csv` block displays as a table in the live editor and preview.
+Click the table in the live editor to edit its source, then move the cursor
+outside the block to see the table again.
 
 ## Checkbox tasks
 
@@ -372,8 +386,9 @@ strings ~/Library/Application\ Support/Noty/notes.db | grep "some text from a no
 
 ## Build
 
-Requires the Swift toolchain from Command Line Tools (**Xcode is not needed**)
-and macOS 15+. A local release build produces a universal app; releases ship
+Requires the Swift toolchain from Command Line Tools, CMake, and macOS 15+.
+The first build downloads a pinned cmark-gfm source archive and links it into
+the app. A local release build produces a universal app; releases ship
 one DMG per architecture instead — `Noty.dmg` for Apple Silicon and
 `Noty-intel.dmg` for Intel, each a third smaller than a universal image, with
 its own Sparkle feed (`appcast.xml` / `appcast-intel.xml`) baked into the build
