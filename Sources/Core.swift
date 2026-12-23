@@ -498,7 +498,7 @@ struct Note: Identifiable, Hashable {
         return total > 0 ? (done, total) : nil
     }
 
-    /// Visible body lines shared by the list subtitle and the tab-hover card.
+    /// Visible body lines used by the list subtitle.
     /// If the note has an independent custom title, the first line of the body is
     /// part of the content and included in the preview; otherwise the first line
     /// is skipped because it already serves as the title. Image tokens are

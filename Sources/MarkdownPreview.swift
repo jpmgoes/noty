@@ -7,7 +7,8 @@ enum GFM {
     private static let registerExtensions: Void = cmark_gfm_core_extensions_ensure_registered()
     private static let options = CMARK_OPT_VALIDATE_UTF8 | CMARK_OPT_FOOTNOTES
 
-    static func html(_ source: String, includeRawHTML: Bool = false, decorateCode: Bool = false) -> String {
+    static func html(_ source: String, includeRawHTML: Bool = false, decorateCode: Bool = false,
+                     omitLeadingTitle: Bool = false) -> String {
         _ = registerExtensions
         guard let parser = cmark_parser_new(options) else { return "" }
         defer { cmark_parser_free(parser) }
@@ -32,6 +33,7 @@ enum GFM {
                 document = replacement
             }
         }
+        if omitLeadingTitle { removeLeadingTitle(in: document, source: source) }
         if decorateCode { decorateCodeBlocks(in: document) }
 
         let renderOptions = includeRawHTML ? options | CMARK_OPT_UNSAFE : options
@@ -39,6 +41,32 @@ enum GFM {
         else { return "" }
         defer { free(result) }
         return String(cString: result)
+    }
+
+    /// The hover card already shows the derived title above the body. Work on
+    /// parsed nodes so a title never breaks a list, table, code block or reference.
+    private static func removeLeadingTitle(in document: OpaquePointer, source: String) {
+        guard let first = cmark_node_first_child(document),
+              let titleLine = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                  .firstIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              cmark_node_get_start_line(first) == titleLine + 1 else { return }
+        let kind = cmark_node_get_type(first)
+        guard kind == CMARK_NODE_HEADING || kind == CMARK_NODE_PARAGRAPH else { return }
+        var prefix: [OpaquePointer] = []
+        var child = cmark_node_first_child(first)
+        while let node = child {
+            let type = cmark_node_get_type(node)
+            if type == CMARK_NODE_IMAGE { return }
+            prefix.append(node)
+            if type == CMARK_NODE_SOFTBREAK || type == CMARK_NODE_LINEBREAK {
+                for part in prefix { cmark_node_free(part) }
+                return
+            }
+            child = cmark_node_next(node)
+        }
+        if kind == CMARK_NODE_HEADING || cmark_node_get_start_line(first) == cmark_node_get_end_line(first) {
+            cmark_node_free(first)
+        }
     }
 
     private static func decorateCodeBlocks(in document: OpaquePointer) {
@@ -141,6 +169,14 @@ struct MarkdownPreview: NSViewRepresentable {
     let paper: NSColor
     let font: NSFont
     let direction: NoteTextDirection
+    var omitLeadingTitle = false
+    var contentHeightChanged: ((CGFloat) -> Void)?
+
+    private var compact: Bool { contentHeightChanged != nil }
+
+    private final class HoverWebView: WKWebView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -149,14 +185,16 @@ struct MarkdownPreview: NSViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: ImageStore.scheme)
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = compact ? HoverWebView(frame: .zero, configuration: configuration)
+                           : WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
-        let style = "\(ink.cssColor)|\(paper.cssColor)|\(font.familyName ?? "")|\(font.pointSize)|\(direction.rawValue)"
+        coordinator.contentHeightChanged = contentHeightChanged
+        let style = "\(ink.cssColor)|\(paper.cssColor)|\(font.familyName ?? "")|\(font.pointSize)|\(direction.rawValue)|\(compact)|\(omitLeadingTitle)"
         guard coordinator.source != source || coordinator.style != style else { return }
         coordinator.source = source
         coordinator.style = style
@@ -177,6 +215,14 @@ struct MarkdownPreview: NSViewRepresentable {
         }.joined()
         let nonce = UUID().uuidString
         let palette = CodePalette(ink: ink)
+        let compactCSS = compact ? """
+        html { overflow: hidden; }
+        body { display: flow-root; margin: 0; line-height: 1.3; }
+        body > :last-child { margin-bottom: 0; }
+        p, ul, ol, pre, blockquote, table, .noty-code-panel { margin-block: .2em .35em; }
+        ul, ol { padding-inline-start: 1.4em; }
+        img { max-height: 3.8em; object-fit: contain; }
+        """ : ""
         return """
         <!doctype html><html dir="\(dir)"><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(ImageStore.scheme):; style-src 'nonce-\(nonce)'; base-uri 'none'; form-action 'none'">
@@ -219,7 +265,9 @@ struct MarkdownPreview: NSViewRepresentable {
         input[type=checkbox]:checked::after { content: ""; position: absolute;
             left: 24%; top: 4%; width: 29%; height: 57%; border: solid currentColor;
             border-width: 0 1px 1px 0; transform: rotate(43deg); }
-        </style><body>\(GFM.html(source, includeRawHTML: includeRawHTML, decorateCode: true))</body></html>
+        \(compactCSS)
+        </style><body>\(GFM.html(source, includeRawHTML: includeRawHTML, decorateCode: true,
+                                 omitLeadingTitle: omitLeadingTitle))</body></html>
         """
     }
 
@@ -240,7 +288,9 @@ struct MarkdownPreview: NSViewRepresentable {
         var source: String?
         var style: String?
         var imageIDs: Set<String> = []
+        var contentHeightChanged: ((CGFloat) -> Void)?
         private var pendingRender: Task<Void, Never>?
+        private var navigation: WKNavigation?
         private var rulesInstalled = false
 
         @MainActor func render(_ safePage: @autoclosure @escaping () -> String,
@@ -253,7 +303,17 @@ struct MarkdownPreview: NSViewRepresentable {
                     view.configuration.userContentController.add(rules)
                     rulesInstalled = true
                 }
-                view.loadHTMLString(rulesInstalled ? htmlPage() : safePage(), baseURL: nil)
+                navigation = view.loadHTMLString(rulesInstalled ? htmlPage() : safePage(), baseURL: nil)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard contentHeightChanged != nil, navigation === self.navigation else { return }
+            webView.evaluateJavaScript("Math.ceil(document.body.getBoundingClientRect().height)",
+                                       in: nil, in: .defaultClient) { [weak self] result in
+                guard let self, navigation === self.navigation,
+                      case .success(let value) = result, let height = value as? NSNumber else { return }
+                self.contentHeightChanged?(CGFloat(height.doubleValue))
             }
         }
 
@@ -261,6 +321,7 @@ struct MarkdownPreview: NSViewRepresentable {
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             let url = action.request.url
             if action.navigationType == .linkActivated {
+                guard contentHeightChanged == nil else { decisionHandler(.cancel); return }
                 if let url, url.scheme == "about", url.fragment != nil {
                     decisionHandler(.allow)
                     return

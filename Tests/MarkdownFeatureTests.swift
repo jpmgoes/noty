@@ -53,6 +53,20 @@ enum MarkdownFeatureTests {
         check(output.components(separatedBy: "type=\"checkbox\"").count == 4,
               "render both GFM and legacy tasks, including after a code block")
 
+        let hoverSource = "Planning\n\n- [ ] Review **notes**\n- [x] Open [the link][ref]\n\n[ref]: https://example.com"
+        let hover = GFM.html(hoverSource, decorateCode: true, omitLeadingTitle: true)
+        check(!hover.contains("Planning") && hover.contains("type=\"checkbox\"") &&
+              hover.contains("checked") && hover.contains("<strong>notes</strong>") &&
+              hover.contains("href=\"https://example.com\""),
+              "hover card omits the derived title and renders tasks, styling and reference links")
+        check(GFM.html(hoverSource).contains("Planning"), "a separately titled note keeps its first body line")
+        let continued = GFM.html("Planning\nRead **this**", omitLeadingTitle: true)
+        check(!continued.contains("Planning") && continued.contains("<strong>this</strong>"),
+              "removing a derived title keeps the rest of the paragraph")
+        let code = GFM.html("~~~csv\nName,Status\nAda,Done\n~~~", decorateCode: true, omitLeadingTitle: true)
+        check(code.contains("noty-csv") && code.contains("<td>Ada</td>"),
+              "hover preview keeps an opening CSV block intact")
+
         let address = "https://example.com/a_(b)?x=1&y=2"
         if let url = MarkdownEditing.linkURL(address) {
             let output = GFM.html(MarkdownEditing.link(label: "link [label] 😃", url: url))

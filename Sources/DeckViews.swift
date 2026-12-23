@@ -227,6 +227,7 @@ struct FanColumn: View {
                     previewNoteID = nil
                     open(previewNote)
                 }
+                .id(previewNote.id)
                 .padding(.top, CGFloat(previewIndex) * layout.pitch)
                 .padding(onRight ? .trailing : .leading, DeckGeom.tabWidth + 10)
                 .transition(.asymmetric(
@@ -689,8 +690,10 @@ struct NotePreviewCard: View {
     let onRight: Bool
     var onHoverChanged: ((Bool) -> Void)? = nil
     let action: () -> Void
+    @State private var previewHeight: CGFloat = 14
 
     var body: some View {
+        let isEmpty = note.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
@@ -717,34 +720,15 @@ struct NotePreviewCard: View {
                     }
                 }
 
-                let previewLines = Array(note.previewLines.prefix(4))
-                if !previewLines.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Array(previewLines.enumerated()), id: \.offset) { _, line in
-                            if Tasks.isTask(line) {
-                                let isDone = Tasks.marker(of: line) == Tasks.done
-                                HStack(spacing: 4) {
-                                    // Done tasks dim in the note's own ink, exactly as the
-                                    // editor draws them. Color.secondary follows the system
-                                    // appearance, not the paper — near-white in dark mode.
-                                    Image(systemName: isDone ? "checkmark.square.fill" : "square")
-                                        .font(.system(size: 8.5))
-                                        .foregroundStyle(note.palette.ink.opacity(isDone ? 0.45 : 0.75))
-                                    Text(Tasks.stripped(line))
-                                        .font(.system(size: 10.5))
-                                        .strikethrough(isDone, color: note.palette.ink.opacity(0.45))
-                                        .foregroundStyle(note.palette.ink.opacity(isDone ? 0.45 : 0.85))
-                                        .lineLimit(1)
-                                }
-                            } else {
-                                Text(line)
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(note.palette.ink.opacity(0.8))
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                } else {
+                if !isEmpty {
+                    MarkdownPreview(source: note.body, ink: NSColor(note.palette.ink.opacity(0.85)),
+                                    paper: NSColor(note.palette.paper), font: .systemFont(ofSize: 10.5),
+                                    direction: note.textDirection, omitLeadingTitle: !note.hasCustomTitle,
+                                    contentHeightChanged: { previewHeight = min(64, max(0, $0)) })
+                        .frame(height: previewHeight)
+                        .allowsHitTesting(false)
+                }
+                if isEmpty || previewHeight == 0 {
                     Text(L10n.text("note.empty"))
                         .font(.system(size: 10).italic())
                         .foregroundStyle(note.palette.ink.opacity(0.45))
