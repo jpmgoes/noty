@@ -55,7 +55,7 @@ enum EditorStyleEngine {
     private static let bullet = try! NSRegularExpression(
         pattern: "^[ \\t]*([-*+])[ \\t]+", options: [.anchorsMatchLines])
     private static let link = try! NSRegularExpression(
-        pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
+        pattern: #"\[((?:\\.|[^\]\\\n])+)\]\((?:<([^<>\n]*)>|((?:\\.|[^\s()]|\([^\s()]*\))+))\)"#)
 
     /// A note is ordinary text, and text can carry any scheme somebody typed or
     /// imported. Only these three are ever made clickable — the rest are styled
@@ -122,6 +122,10 @@ enum EditorStyleEngine {
         if markdownEnabled, CodeBlocks.involved(planned, in: storage) {
             blocks = CodeBlocks.scan(storage.mutableString)
             planned = CodeBlocks.widen(planned, blocks: blocks, in: storage, ink: ink)
+            let csvBlocks = blocks.filter { block in
+                block.language == "csv" && planned.contains { NSIntersectionRange($0, block.range).length > 0 }
+            }
+            planned = normalizedStyleRanges(planned + csvBlocks.map(\.range), length: storage.length)
         }
         let palette = blocks.isEmpty ? nil : CodePalette(ink: ink)
 
@@ -135,6 +139,9 @@ enum EditorStyleEngine {
             storage.removeAttribute(.backgroundColor, range: range)
             storage.removeAttribute(.notyHidden, range: range)
             storage.removeAttribute(.notyCodeBlock, range: range)
+            storage.removeAttribute(.notyCodeHeader, range: range)
+            storage.removeAttribute(.notyTable, range: range)
+            storage.removeAttribute(.notyTaskBox, range: range)
             // Both belong to links. Styling is line-scoped, so an attribute left
             // behind when the syntax around it is deleted never gets cleaned up
             // by a later pass — the line would stay underlined and clickable.
@@ -155,15 +162,18 @@ enum EditorStyleEngine {
                     markdown(storage, fragment, offset: part.location, ink: ink,
                              size: size, revealing: activeLine, bodyFont: bodyFont)
                 }
-                styleCompletedTasks(storage, fragment, offset: part.location,
-                                    ink: ink, isCompletedTask: isCompletedTask)
+                if (textView as? TaskTextView)?.editsRawMarkdown != true {
+                    styleCompletedTasks(storage, fragment, offset: part.location,
+                                        ink: ink, isCompletedTask: isCompletedTask)
+                }
             }
             var cursor = range.location
             for block in code {
                 let inside = NSIntersectionRange(block.range, range)
                 prose(NSRange(location: cursor, length: inside.location - cursor))
                 if let palette {
-                    styleCode(block, within: inside, in: storage, size: size, palette: palette)
+                    styleCode(block, within: inside, in: storage, size: size, ink: ink,
+                              palette: palette, revealing: activeLine)
                 }
                 cursor = NSMaxRange(inside)
             }
@@ -237,7 +247,13 @@ enum EditorStyleEngine {
         let lead = ns.substring(with: match.range)
         let key = "\(font.fontName)|\(font.pointSize)|\(lead)"
         if let known = leadWidths[key] { return known }
-        let measured = NSAttributedString(string: lead, attributes: [.font: font]).size().width
+        let displayedLead: String
+        if let task = MarkdownTask(paragraph), task.syntax.upperBound <= lead.utf16.count {
+            displayedLead = (lead as NSString).replacingCharacters(in: task.syntax, with: String(Tasks.open))
+        } else {
+            displayedLead = lead
+        }
+        let measured = NSAttributedString(string: displayedLead, attributes: [.font: font]).size().width
         // A pathologically deep indent must not leave wrapped lines no room.
         let width = min(measured, font.pointSize * 12)
         if leadWidths.count > 512 { leadWidths.removeAll() }
@@ -287,8 +303,7 @@ enum EditorStyleEngine {
         /// Punctuation is hidden unless it intersects the active caret line.
         func dim(_ localRange: NSRange) {
             let range = global(localRange)
-            if let activeLine,
-               NSIntersectionRange(range, activeLine).length > 0 || (activeLine.location >= range.location && activeLine.location <= NSMaxRange(range)) {
+            if let activeLine, NSIntersectionRange(range, activeLine).length > 0 {
                 storage.addAttribute(.foregroundColor, value: faint, range: range)
             } else {
                 storage.addAttribute(.notyHidden, value: true, range: range)
@@ -332,7 +347,9 @@ enum EditorStyleEngine {
             let label = match.range(at: 1)
             storage.addAttribute(.underlineStyle,
                                  value: NSUnderlineStyle.single.rawValue, range: global(label))
-            if let url = openableURL(local.substring(with: match.range(at: 2))) {
+            let urlRange = match.range(at: 2).location == NSNotFound ? match.range(at: 3) : match.range(at: 2)
+            let address = local.substring(with: urlRange).replacingOccurrences(of: "&amp;", with: "&")
+            if let url = openableURL(address) {
                 storage.addAttribute(.link, value: url, range: global(label))
             }
             dim(NSRange(location: match.range.location, length: 1))
@@ -385,6 +402,23 @@ enum EditorStyleEngine {
             storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.5),
                                  range: global(match.range(at: 1)))
         }
+        local.enumerateSubstrings(in: full, options: .byLines) { line, lineRange, _, _ in
+            guard let line, let task = MarkdownTask(line) else { return }
+            let location = offset + lineRange.location + task.syntax.location
+            let anchor = NSRange(location: location, length: 1)
+            let rest = NSRange(location: location + 1, length: task.syntax.length - 1)
+            storage.addAttribute(.notyHidden, value: true, range: rest)
+            storage.addAttributes([.foregroundColor: NSColor.clear,
+                                   .notyTaskBox: MarkdownCheckbox(checked: task.checked, ink: ink, size: size),
+                                   .font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular)],
+                                  range: anchor)
+            if task.checked {
+                let end = location + task.syntax.length
+                let body = NSRange(location: end, length: offset + lineRange.upperBound - end)
+                storage.addAttributes([.foregroundColor: ink.withAlphaComponent(0.45),
+                                       .strikethroughStyle: NSUnderlineStyle.single.rawValue], range: body)
+            }
+        }
     }
 
     /// A fenced block: monospace throughout, faint fences, coloured code. The
@@ -395,8 +429,8 @@ enum EditorStyleEngine {
     /// them, but only those lines are written, and they keep the tag the rest
     /// of the block already carries so it stays one block.
     private static func styleCode(_ block: CodeBlock, within range: NSRange,
-                                  in storage: NSTextStorage, size: CGFloat,
-                                  palette: CodePalette) {
+                                  in storage: NSTextStorage, size: CGFloat, ink: NSColor,
+                                  palette: CodePalette, revealing activeLine: NSRange?) {
         let mono = NSFont.monospacedSystemFont(ofSize: size - 0.5, weight: .regular)
         storage.addAttribute(.font, value: mono, range: range)
         var tag: CodeBlockTag?
@@ -409,11 +443,29 @@ enum EditorStyleEngine {
                              value: tag ?? CodeBlockTag(language: block.language, fill: palette.fill),
                              range: range)
         let body = NSIntersectionRange(block.body, range)
-        let fences = [NSRange(location: range.location, length: max(0, block.body.location - range.location)),
-                      NSRange(location: NSMaxRange(block.body),
-                              length: max(0, NSMaxRange(range) - NSMaxRange(block.body)))]
-        for fence in fences where fence.length > 0 {
-            storage.addAttribute(.foregroundColor, value: palette.fence, range: fence)
+        let opening = NSRange(location: block.range.location, length: block.body.location - block.range.location)
+        let closing = NSRange(location: block.body.upperBound, length: block.range.upperBound - block.body.upperBound)
+        let activeInBlock = activeLine.map { NSIntersectionRange($0, block.range).length > 0 } ?? false
+        if block.language == "csv", !activeInBlock, closing.length > 0,
+           let csv = CSVTable(storage.mutableString.substring(with: block.body)) {
+            styleTable(LiveCSVTable(table: csv, font: NSFont.systemFont(ofSize: size - 1), ink: ink),
+                       block: block, opening: opening, storage: storage)
+            return
+        }
+        for fence in [opening, closing] {
+            let part = NSIntersectionRange(fence, range)
+            guard part.length > 0 else { continue }
+            storage.addAttribute(.foregroundColor, value: palette.fence, range: part)
+            // An unfinished block keeps its opening fence visible until closed.
+            guard closing.length > 0, activeLine.map({ NSIntersectionRange($0, fence).length == 0 }) ?? false,
+                  block.language != "csv" || !activeInBlock else { continue }
+            hideLineText(part, in: storage, keepAnchor: fence == opening)
+            if fence == opening {
+                storage.addAttribute(.notyCodeHeader, value: LiveCodeHeader(
+                    label: block.language.isEmpty ? "TEXT" : block.language.uppercased(),
+                    ink: ink.withAlphaComponent(0.7), fontSize: size - 3),
+                    range: NSRange(location: part.location, length: 1))
+            }
         }
         guard body.length > 0, let grammar = CodeHighlighter.grammar(for: block.language) else { return }
         let strong = NSFont.monospacedSystemFont(ofSize: size - 0.5, weight: .semibold)
@@ -425,6 +477,40 @@ enum EditorStyleEngine {
             } else {
                 storage.addAttribute(.foregroundColor, value: palette.color(for: token.kind), range: part)
             }
+        }
+    }
+
+    private static func hideLineText(_ line: NSRange, in storage: NSTextStorage, keepAnchor: Bool) {
+        var end = 0
+        storage.mutableString.getLineStart(nil, end: nil, contentsEnd: &end,
+                                           for: NSRange(location: line.location, length: 0))
+        guard end > line.location else { return }
+        let anchorSize = keepAnchor ? 1 : 0
+        if keepAnchor {
+            storage.addAttribute(.foregroundColor, value: NSColor.clear,
+                                 range: NSRange(location: line.location, length: 1))
+        }
+        storage.addAttribute(.notyHidden, value: true,
+                             range: NSRange(location: line.location + anchorSize,
+                                            length: end - line.location - anchorSize))
+    }
+
+    private static func styleTable(_ table: LiveCSVTable, block: CodeBlock,
+                                   opening: NSRange, storage: NSTextStorage) {
+        let anchor = NSRange(location: opening.location, length: 1)
+        storage.addAttributes([.notyTable: table, .notyCodeHeader: LiveCodeHeader(
+            label: "CSV", ink: table.ink.withAlphaComponent(0.7), fontSize: table.font.pointSize - 2)],
+                              range: anchor)
+        var location = block.range.location
+        while location < block.range.upperBound {
+            let line = storage.mutableString.lineRange(for: NSRange(location: location, length: 0))
+            let isOpening = location == opening.location
+            hideLineText(line, in: storage, keepAnchor: isOpening)
+            let style = NSMutableParagraphStyle()
+            style.minimumLineHeight = isOpening ? table.height : 1
+            style.maximumLineHeight = style.minimumLineHeight
+            storage.addAttribute(.paragraphStyle, value: style, range: line)
+            location = line.upperBound
         }
     }
 

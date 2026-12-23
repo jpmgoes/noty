@@ -1,4 +1,4 @@
-"about.body" = "停靠在屏幕边缘的便笺。\n\n⌥⌘N  新建便笺      ⌥⌘A  所有便笺      ⌥⌘L  归档\n在便笺中 — Esc 关闭，⌘F 查找，⌘. 切换颜色，⌘⌫ 删除。\n\n便笺保存在本机的 SQLite 数据库中，正文使用 AES-GCM 加密。便笺绝不会离开这台 Mac；应用唯一的网络请求是更新检查，并且可以关闭。";
+"about.body" = "停靠在屏幕边缘的便笺。\n\n⌥⌘N  新建便笺      ⌥⌘A  所有便笺      ⌥⌘L  归档\n在便笺中 — Esc 关闭，⌘F 查找，⌘. 切换颜色，⌘⌫ 删除当前行，⌘K 插入链接。\n\n便笺保存在本机的 SQLite 数据库中，正文使用 AES-GCM 加密。便笺绝不会离开这台 Mac；应用唯一的网络请求是更新检查，并且可以关闭。";
 
 "action.archive" = "归档";
 "action.close" = "关闭";
@@ -245,7 +245,7 @@
 "updates.unavailable_body" = "此 Noty 构建未包含 Sparkle 框架。请运行 ./scripts/fetch-sparkle.sh 并重新构建，以启用自动更新。";
 "updates.unavailable_title" = "此构建无法使用更新功能";
 
-"welcome.note_body" = "欢迎使用 Noty\n\n便笺停靠在屏幕边缘。将指针移到右侧边缘，便笺栏就会展开。\n\n⌥⌘N  新建便笺\n⌥⌘A  所有便笺\n⌥⌘L  归档\n\n在便笺中：Esc 关闭，⌘F 查找，⌘. 切换颜色，⌘⌫ 删除后可在十秒内撤销。";
+"welcome.note_body" = "欢迎使用 Noty\n\n便笺停靠在屏幕边缘。将指针移到右侧边缘，便笺栏就会展开。\n\n⌥⌘N  新建便笺\n⌥⌘A  所有便笺\n⌥⌘L  归档\n\n在便笺中：Esc 关闭，⌘F 查找，⌘. 切换颜色，⌘⌫ 删除当前行，⌘K 插入链接。";
 
 "width.narrow" = "窄";
 "width.standard" = "标准";
@@ -314,6 +314,12 @@
 "organize.close_floating" = "收起所有悬浮便签";
 "import.result" = "已导入 %ld 张便签，跳过 %ld 张内容相同的便签。";
 "format.menu" = "格式";
+"format.link" = "插入链接";
+"markdown.editor" = "实时编辑";
+"markdown.source" = "Markdown 源文本";
+"markdown.preview" = "Markdown 预览";
+"markdown.link_address" = "链接地址";
+"markdown.link_insert" = "插入";
 "format.emoji" = "表情与符号…";
 "format.bold" = "粗体";
 "format.italic" = "斜体";

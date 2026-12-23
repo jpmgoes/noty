@@ -315,6 +315,8 @@ final class SettingsModel: ObservableObject {
     private static let fixedShortcuts: [(String, Shortcut)] = [
         ("bold", Shortcut(keyCode: 11, modifiers: 256)),          // ⌘B
         ("italic", Shortcut(keyCode: 34, modifiers: 256)),        // ⌘I
+        ("link", Shortcut(keyCode: 40, modifiers: 256)),          // ⌘K
+        ("deleteLine", MarkdownEditing.deleteLineShortcut),     // ⌘⌫
         ("strike", Shortcut(keyCode: 7, modifiers: 256 | 512)),   // ⇧⌘X
         ("emoji", Shortcut(keyCode: 49, modifiers: 256 | 4096)),  // ⌃⌘Space
         ("fullScreen", Shortcut(keyCode: 3, modifiers: 256 | 4096)), // ⌃⌘F

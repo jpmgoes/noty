@@ -45,12 +45,15 @@ echo "→ compiling ($MODE) $MARKETING_VERSION ($BUILD_NUMBER)"
 # testing both, and debug builds stay native-only for speed.
 ARCHES=(${BUILD_ARCHS:-arm64 x86_64})
 [ "$MODE" = "debug" ] && ARCHES=("$(uname -m)")
+source "$ROOT/scripts/cmark-gfm.sh"
+prepare_cmark_gfm "$(IFS=';'; echo "${ARCHES[*]}")"
 for ARCH in "${ARCHES[@]}"; do
     echo "→ compiling $ARCH"
     swiftc $OPT -parse-as-library -swift-version 5 \
         -target "${ARCH}-apple-macosx15.0" \
         -sdk "$SDK" \
         "${SPARKLE_FLAGS[@]+"${SPARKLE_FLAGS[@]}"}" \
+        "${CMARK_FLAGS[@]}" \
         "$ROOT"/Sources/*.swift \
         -o "$BIN_DIR/Noty-$ARCH"
 done
@@ -79,6 +82,7 @@ done
 # Sparkle is MIT; redistributing its framework means shipping its notice too.
 [ -f "$ROOT/LICENSE" ] && cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 [ -f "$ROOT/licenses/THIRD-PARTY.txt" ] && cp "$ROOT/licenses/THIRD-PARTY.txt" "$APP/Contents/Resources/"
+cp "$CMARK_LICENSE" "$APP/Contents/Resources/cmark-gfm-LICENSE.txt"
 
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 

@@ -48,6 +48,8 @@ struct EditorStyleEngineTests {
         FormattingTests.run { check($0, $1) }
         CodeBlockTests.run { check($0, $1) }
         GlobalSearchTests.run { check($0, $1) }
+        MarkdownFeatureTests.run { check($0, $1) }
+        LiveMarkdownTests.run { check($0, $1) }
         testFontSwitchingConsistency()
 
         guard failures == 0 else {

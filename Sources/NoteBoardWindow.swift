@@ -109,9 +109,9 @@ private struct NoteBoardCard: View {
             }
             Divider()
             NoteFormattingBar(bridge: bridge, foreground: note.palette.ink.opacity(0.8))
-            NoteTextView(text: Binding(get: { store.note(id: note.id)?.body ?? "" },
+            NoteBodyView(text: Binding(get: { store.note(id: note.id)?.body ?? "" },
                                       set: { store.updateBody(id: note.id, body: $0) }),
-                         ink: NSColor(note.palette.ink), bridge: bridge, autofocus: false,
+                         palette: note.palette, bridge: bridge, autofocus: false,
                          fontSize: appearance.fontSize, markdownEnabled: appearance.markdownStyling,
                          textDirection: note.textDirection,
                          styleToken: "\(note.color)|\(appearance.fontSize)|\(appearance.fontName)|\(appearance.markdownStyling)")

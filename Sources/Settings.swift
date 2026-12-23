@@ -212,7 +212,10 @@ enum Settings {
         set { setShortcut("scColour", newValue) }
     }
     static var scDelete: Shortcut {
-        get { shortcut("scDelete",      default: Shortcut(keyCode: 51, modifiers: cmd)) }
+        get {
+            let stored = shortcut("scDelete", default: .none)
+            return stored == MarkdownEditing.deleteLineShortcut ? .none : stored
+        }
         set { setShortcut("scDelete", newValue) }
     }
     static var scBigger: Shortcut {

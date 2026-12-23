@@ -325,14 +325,14 @@ struct LibraryDetail: View {
             NoteFormattingBar(bridge: bridge, foreground: pal.ink.opacity(0.8))
                 .disabled(note.isTrashed)
                 .background(pal.paper)
-            NoteTextView(text: textBinding, ink: NSColor(pal.ink), bridge: bridge,
+            NoteBodyView(text: textBinding, palette: pal, bridge: bridge,
                          autofocus: false, fontSize: appearance.fontSize,
                          markdownEnabled: appearance.markdownStyling,
                          textDirection: note.textDirection,
                          styleToken: "\(note.color)|\(appearance.fontSize)|\(appearance.fontName)|\(appearance.markdownStyling)",
                          editable: !note.isTrashed)
                 .background(pal.paper)
-                .disabled(note.isTrashed)
+                .id(note.id)
         }
         .onDisappear { store.flush(id: note.id) }
         .sheet(isPresented: $organizing) { OrganizationSheet(notes: [note]) }

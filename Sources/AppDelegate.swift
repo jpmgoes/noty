@@ -308,6 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let format = NSMenu(title: L10n.text("format.menu"))
         format.addItem(withTitle: L10n.text("format.bold"), action: #selector(TaskTextView.notyToggleBold(_:)), keyEquivalent: "b")
         format.addItem(withTitle: L10n.text("format.italic"), action: #selector(TaskTextView.notyToggleItalic(_:)), keyEquivalent: "i")
+        format.addItem(withTitle: L10n.text("format.link"), action: #selector(TaskTextView.notyInsertLink(_:)), keyEquivalent: "k")
         let strike = format.addItem(withTitle: L10n.text("format.strike"), action: #selector(TaskTextView.notyToggleStrike(_:)), keyEquivalent: "x")
         strike.keyEquivalentModifierMask = [.command, .shift]
         let highlight = format.addItem(withTitle: L10n.text("format.highlight"), action: #selector(TaskTextView.notyToggleHighlight(_:)), keyEquivalent: "h")

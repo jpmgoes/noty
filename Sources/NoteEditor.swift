@@ -59,7 +59,12 @@ final class EditorBridge: ObservableObject {
         let indent = indentRange.location != NSNotFound ? (text as NSString).substring(with: indentRange) : ""
         let trimmed = String(text.dropFirst(indent.count))
 
-        if Tasks.isTask(trimmed) {
+        if let task = MarkdownTask(trimmed) {
+            let markerRange = NSRange(location: line.location + indent.utf16.count + task.checkmark.location, length: 1)
+            let replacement = task.checked ? " " : "x"
+            guard tv.shouldChangeText(in: markerRange, replacementString: replacement) else { return }
+            storage.replaceCharacters(in: markerRange, with: replacement)
+        } else if Tasks.isTask(trimmed) {
             let marker = Tasks.marker(of: trimmed)!
             if marker == Tasks.open {
                 // Toggle open -> done
@@ -133,6 +138,36 @@ final class HidingLayoutManager: NSLayoutManager {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
 
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        guard let storage = textStorage, glyphsToShow.length > 0 else { return }
+        let chars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(.notyTaskBox, in: chars) { value, range, _ in
+            guard let checkbox = value as? MarkdownCheckbox else { return }
+            let glyphIndex = self.glyphIndexForCharacter(at: range.location)
+            let line = self.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+            let position = self.location(forGlyphAt: glyphIndex)
+            let baseline = NSPoint(x: origin.x + line.minX + position.x,
+                                   y: origin.y + line.minY + position.y)
+            checkbox.draw(at: baseline)
+        }
+        storage.enumerateAttribute(.notyCodeHeader, in: chars) { value, range, _ in
+            guard let header = value as? LiveCodeHeader else { return }
+            let glyph = self.glyphIndexForCharacter(at: range.location)
+            let line = self.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+                .offsetBy(dx: origin.x, dy: origin.y)
+            let panel = line.insetBy(dx: 7, dy: 0)
+            if let table = storage.attribute(.notyTable, at: range.location, effectiveRange: nil) as? LiveCSVTable {
+                table.draw(in: panel)
+            }
+            let font = NSFont.monospacedSystemFont(ofSize: max(8, header.fontSize), weight: .semibold)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: header.ink]
+            let label = header.label as NSString
+            label.draw(at: NSPoint(x: max(panel.minX, panel.maxX - label.size(withAttributes: attrs).width),
+                                   y: panel.minY + 2), withAttributes: attrs)
+        }
+    }
+
     private func drawCodePanels(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, storage.length > 0, glyphsToShow.length > 0 else { return }
         let chars = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
@@ -174,6 +209,34 @@ final class HidingLayoutManager: NSLayoutManager {
 /// Text view that treats a leading ☐ / ☑ as a real checkbox: clicking the box
 /// toggles it, Return carries the list on, and finished lines get struck through.
 final class TaskTextView: NSTextView {
+    var onInsertLink: ((TaskTextView) -> Void)?
+    var editsRawMarkdown = false
+
+    @objc func notyInsertLink(_ sender: Any?) {
+        guard isEditable, !hasMarkedText() else { return }
+        onInsertLink?(self)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if MarkdownEditing.deleteLineShortcut.matches(event), !hasMarkedText() {
+            deleteSelectedLines()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    func deleteSelectedLines() {
+        guard isEditable, let edit = MarkdownEditing.lineDeletion(in: string, selection: selectedRange()),
+              let storage = textStorage else { return }
+        breakUndoCoalescing()
+        guard shouldChangeText(in: edit.range, replacementString: "") else { return }
+        storage.replaceCharacters(in: edit.range, with: "")
+        didChangeText()
+        setSelectedRange(NSRange(location: edit.caret, length: 0))
+        scrollRangeToVisible(selectedRange())
+        breakUndoCoalescing()
+    }
+
     /// ⌘B, ⌘I, ⇧⌘X and the formatting bar. One replacement of only the lines
     /// touched, through the normal edit path, so autosave sees it and a single
     /// undo reverses it.
@@ -201,7 +264,7 @@ final class TaskTextView: NSTextView {
         // AppKit does not consistently gate them on the editor's read-only state.
         guard isEditable else { return false }
         pendingRemoval = nil
-        if replacementString?.isEmpty == true, !hasMarkedText(),
+        if !editsRawMarkdown, replacementString?.isEmpty == true, !hasMarkedText(),
            let removal = OrderedListRenumber.removal(deleting: affectedCharRange, in: string as NSString) {
             pendingRemoval = (removal, affectedCharRange.location)
         }
@@ -250,19 +313,19 @@ final class TaskTextView: NSTextView {
     }
 
     override func insertNewline(_ sender: Any?) {
-        if handleListAutoContinuationOnNewline() { return }
+        if !editsRawMarkdown, handleListAutoContinuationOnNewline() { return }
         super.insertNewline(sender)
     }
 
     override func insertTab(_ sender: Any?) {
-        if handleTabIndentation(shift: false) { return }
+        if !editsRawMarkdown, handleTabIndentation(shift: false) { return }
         if shouldChangeText(in: selectedRange(), replacementString: "  ") {
             insertText("  ", replacementRange: selectedRange())
         }
     }
 
     override func insertBacktab(_ sender: Any?) {
-        if handleTabIndentation(shift: true) { return }
+        if !editsRawMarkdown, handleTabIndentation(shift: true) { return }
         super.insertBacktab(sender)
     }
 
@@ -303,7 +366,8 @@ final class TaskTextView: NSTextView {
                 return true
             } else {
                 // Continue new empty task item
-                let nextPrefix = "\n\(indent)\(Tasks.openPrefix)"
+                let prefix = match.range(at: 3).location == NSNotFound ? Tasks.openPrefix : "- [ ] "
+                let nextPrefix = "\n\(indent)\(prefix)"
                 if shouldChangeText(in: sel, replacementString: nextPrefix) {
                     storage.replaceCharacters(in: sel, with: nextPrefix)
                     didChangeText()
@@ -778,10 +842,30 @@ final class TaskTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if toggleBox(at: point) { return }
+        if openTable(at: point) { return }
         // ⌘-click follows a link. A plain click has to keep placing the caret —
         // the note is a thing you edit first and read second.
         if event.modifierFlags.contains(.command), openLink(at: point) { return }
         super.mouseDown(with: event)
+    }
+
+    private func openTable(at point: NSPoint) -> Bool {
+        guard isEditable, let lm = layoutManager, let container = textContainer,
+              let storage = textStorage, storage.length > 0, lm.numberOfGlyphs > 0 else { return false }
+        let origin = textContainerOrigin
+        let local = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+        let glyph = lm.glyphIndex(for: local, in: container)
+        guard glyph < lm.numberOfGlyphs else { return false }
+        var lineGlyphs = NSRange()
+        let rect = lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
+        let start = lm.characterIndexForGlyph(at: lineGlyphs.location)
+        guard rect.contains(local), start < storage.length,
+              storage.attribute(.notyTable, at: start, effectiveRange: nil) != nil else { return false }
+        window?.makeFirstResponder(self)
+        let opening = storage.mutableString.lineRange(for: NSRange(location: start, length: 0))
+        let body = min(opening.upperBound, storage.length - 1)
+        setSelectedRange(NSRange(location: body, length: 0))
+        return true
     }
 
     /// Returns true when the click landed on a link and opened it.
@@ -815,12 +899,9 @@ final class TaskTextView: NSTextView {
         let safeLength = min(visibleCharacters.length, ns.length - safeLocation)
         let visibleRange = NSRange(location: safeLocation, length: safeLength)
 
-        ns.enumerateSubstrings(in: visibleRange, options: .byLines) { line, lineRange, _, _ in
-            guard let line, Tasks.isTask(line) else { return }
-            let lineText = line as NSString
-            let indentRange = lineText.range(of: "^[ \\t]*", options: .regularExpression)
-            let indentCount = indentRange.location != NSNotFound ? indentRange.length : 0
-            let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: lineRange.location + indentCount, length: 1),
+        ns.enumerateSubstrings(in: visibleRange, options: .byLines) { _, lineRange, _, _ in
+            guard let task = self.checkbox(in: lineRange, storage: storage) else { return }
+            let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: task.anchor, length: 1),
                                        actualCharacterRange: nil)
             var box = lm.boundingRect(forGlyphRange: glyphs, in: tc)
             box.origin.x += origin.x
@@ -839,28 +920,35 @@ final class TaskTextView: NSTextView {
         let line = ns.lineRange(for: NSRange(location: index, length: 0))
         guard line.length > 0 else { return false }
 
-        let lineText = ns.substring(with: line)
-        let indentRange = (lineText as NSString).range(of: "^[ \\t]*", options: .regularExpression)
-        let indentCount = indentRange.location != NSNotFound ? indentRange.length : 0
-        guard line.length > indentCount else { return false }
-
-        let first = ns.character(at: line.location + indentCount)
-        guard first == Tasks.open.unicodeScalars.first!.value ||
-              first == Tasks.done.unicodeScalars.first!.value else { return false }
-
-        let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: line.location + indentCount, length: 1),
+        guard let task = checkbox(in: line, storage: storage) else { return false }
+        let glyphs = lm.glyphRange(forCharacterRange: NSRange(location: task.anchor, length: 1),
                                    actualCharacterRange: nil)
         var box = lm.boundingRect(forGlyphRange: glyphs, in: tc)
         box.origin.x += textContainerOrigin.x
         box.origin.y += textContainerOrigin.y
         guard box.insetBy(dx: -4, dy: -3).contains(point) else { return false }
 
-        let target = NSRange(location: line.location + indentCount, length: 1)
-        let flipped = String(first == Tasks.open.unicodeScalars.first!.value ? Tasks.done : Tasks.open)
-        guard shouldChangeText(in: target, replacementString: flipped) else { return true }
-        storage.replaceCharacters(in: target, with: flipped)
+        guard shouldChangeText(in: task.target, replacementString: task.replacement) else { return true }
+        storage.replaceCharacters(in: task.target, with: task.replacement)
         didChangeText()
         return true
+    }
+
+    private func checkbox(in line: NSRange, storage: NSTextStorage)
+        -> (anchor: Int, target: NSRange, replacement: String)? {
+        guard !editsRawMarkdown, line.length > 0,
+              storage.attribute(.notyCodeBlock, at: line.location, effectiveRange: nil) == nil else { return nil }
+        let text = storage.mutableString.substring(with: line)
+        if let task = MarkdownTask(text) {
+            let anchor = line.location + task.syntax.location
+            guard storage.attribute(.notyTaskBox, at: anchor, effectiveRange: nil) != nil else { return nil }
+            return (anchor, NSRange(location: line.location + task.checkmark.location, length: 1),
+                    task.checked ? " " : "x")
+        }
+        guard let marker = Tasks.marker(of: text),
+              let index = text.firstIndex(where: { $0 != " " && $0 != "\t" }) else { return nil }
+        let location = line.location + index.utf16Offset(in: text)
+        return (location, NSRange(location: location, length: 1), String(marker == Tasks.open ? Tasks.done : Tasks.open))
     }
 
     // MARK: Images
@@ -870,7 +958,8 @@ final class TaskTextView: NSTextView {
     /// whenever the clipboard can provide an image.
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         if [#selector(notyToggleBold(_:)), #selector(notyToggleItalic(_:)),
-            #selector(notyToggleStrike(_:)), #selector(notyToggleHighlight(_:))].contains(item.action) {
+            #selector(notyToggleStrike(_:)), #selector(notyToggleHighlight(_:)),
+            #selector(notyInsertLink(_:))].contains(item.action) {
             return isEditable && !hasMarkedText()
         }
         if (item.action == #selector(paste(_:)) || item.action == #selector(pasteAsPlainText(_:))),
@@ -964,6 +1053,8 @@ struct NoteTextView: NSViewRepresentable {
     /// reliably equal, so a full restyle ran on every re-render.
     var styleToken: String = ""
     var editable: Bool = true
+    var rawMarkdown = false
+    var onInsertLink: ((TaskTextView) -> Void)? = nil
 
     static func bodyFont(_ size: CGFloat) -> NSFont { Ink.body(size) }
 
@@ -996,6 +1087,8 @@ struct NoteTextView: NSViewRepresentable {
         tv.delegate = context.coordinator
         tv.isRichText = false
         tv.isEditable = editable
+        tv.editsRawMarkdown = rawMarkdown
+        tv.onInsertLink = onInsertLink
         tv.allowsUndo = true
         tv.drawsBackground = false
         tv.font = Self.bodyFont(fontSize)
@@ -1036,8 +1129,10 @@ struct NoteTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let tv = scroll.documentView as? NSTextView else { return }
+        guard let tv = scroll.documentView as? TaskTextView else { return }
         tv.isEditable = editable
+        tv.editsRawMarkdown = rawMarkdown
+        tv.onInsertLink = onInsertLink
         context.coordinator.parent = self
         context.coordinator.synchronize(tv)
         Self.applyTextDirection(textDirection, to: tv)
@@ -1253,7 +1348,7 @@ struct NoteTextView: NSViewRepresentable {
         }
 
         private var configurationToken: String {
-            "\(parent.styleToken)|\(parent.textDirection.rawValue)"
+            "\(parent.styleToken)|\(parent.textDirection.rawValue)|\(parent.markdownEnabled)"
         }
 
         private func clamped(_ selection: NSRange, to length: Int) -> NSRange {
@@ -1398,12 +1493,13 @@ struct NoteEditorView: View {
         VStack(spacing: 0) {
             header
             if deck.findQuery != nil { findBar }
-            NoteTextView(text: textBinding, ink: NSColor(pal.ink),
+            NoteBodyView(text: textBinding, palette: pal,
                          bridge: deck.bridge, autofocus: true,
                          fontSize: deck.fontSize,
                          markdownEnabled: deck.markdown,
                          textDirection: note.textDirection,
                          styleToken: "\(note.color)|\(deck.fontSize)|\(deck.fontName)|\(deck.markdown)")
+                .id(note.id)
             footer
         }
     }

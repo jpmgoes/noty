@@ -1,4 +1,4 @@
-"about.body" = "Sticky notes docked to the edge of your screen.\n\n⌥⌘N  new note      ⌥⌘A  all notes      ⌥⌘L  archive\nIn a note — Esc closes, ⌘F finds, ⌘. cycles colour, ⌘⌫ deletes.\n\nNotes are stored locally in an SQLite database; bodies are encrypted with AES-GCM. Your notes never leave this Mac — the only network request the app makes is the update check, which you can switch off.";
+"about.body" = "Sticky notes docked to the edge of your screen.\n\n⌥⌘N  new note      ⌥⌘A  all notes      ⌥⌘L  archive\nIn a note — Esc closes, ⌘F finds, ⌘. cycles colour, ⌘⌫ deletes the line, ⌘K inserts a link.\n\nNotes are stored locally in an SQLite database; bodies are encrypted with AES-GCM. Your notes never leave this Mac — the only network request the app makes is the update check, which you can switch off.";
 
 "action.archive" = "Archive";
 "action.close" = "Close";
@@ -245,7 +245,7 @@
 "updates.unavailable_body" = "This copy of Noty was built without the Sparkle framework. Run ./scripts/fetch-sparkle.sh and rebuild to enable automatic updates.";
 "updates.unavailable_title" = "Updates are not available in this build";
 
-"welcome.note_body" = "Welcome to Noty\n\nYour notes live at the edge of the screen. Slide the pointer to the right edge and the deck fans out.\n\n⌥⌘N  new note\n⌥⌘A  all notes\n⌥⌘L  archive\n\nInside a note: Esc closes, ⌘F finds, ⌘. cycles the colour, ⌘⌫ deletes with ten seconds to undo.";
+"welcome.note_body" = "Welcome to Noty\n\nYour notes live at the edge of the screen. Slide the pointer to the right edge and the deck fans out.\n\n⌥⌘N  new note\n⌥⌘A  all notes\n⌥⌘L  archive\n\nInside a note: Esc closes, ⌘F finds, ⌘. cycles the colour, ⌘⌫ deletes the current line, and ⌘K inserts a link.";
 
 "width.narrow" = "Narrow";
 "width.standard" = "Standard";
@@ -314,6 +314,12 @@
 "organize.close_floating" = "Close all floating notes";
 "import.result" = "Imported %ld notes; skipped %ld exact duplicates.";
 "format.menu" = "Format";
+"format.link" = "Insert Link";
+"markdown.editor" = "Live Editor";
+"markdown.source" = "Raw Markdown";
+"markdown.preview" = "Markdown Preview";
+"markdown.link_address" = "Link address";
+"markdown.link_insert" = "Insert";
 "format.emoji" = "Emoji & Symbols…";
 "format.bold" = "Bold";
 "format.italic" = "Italic";

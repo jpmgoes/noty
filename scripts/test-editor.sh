@@ -14,9 +14,12 @@ done
 
 # Tests only ever run on the machine that built them, so one native slice is
 # enough — a universal test binary doubles the compile for a slice nobody runs.
+source "$ROOT/scripts/cmark-gfm.sh"
+prepare_cmark_gfm "$(uname -m)"
 swiftc -parse-as-library -swift-version 5 \
     -target "$(uname -m)-apple-macosx15.0" \
     -sdk "$SDK" \
+    "${CMARK_FLAGS[@]}" \
     "${APP_SOURCES[@]}" \
     "$ROOT"/Tests/*.swift \
     -o "$OUT/EditorStyleEngineTests"

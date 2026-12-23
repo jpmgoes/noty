@@ -480,11 +480,19 @@ struct Note: Identifiable, Hashable {
     /// Completed / total, or nil when the note holds no tasks.
     var taskProgress: (done: Int, total: Int)? {
         var done = 0, total = 0
-        for line in body.split(whereSeparator: \.isNewline) {
-            switch Tasks.marker(of: line) {
-            case Tasks.done: done += 1; total += 1
-            case Tasks.open: total += 1
-            default: break
+        let text = body as NSString
+        let blocks = CodeBlocks.scan(text)
+        var blockIndex = 0
+        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: .byLines) { line, range, _, _ in
+            guard let line else { return }
+            while blockIndex < blocks.count, blocks[blockIndex].range.upperBound <= range.location { blockIndex += 1 }
+            if blockIndex < blocks.count, NSLocationInRange(range.location, blocks[blockIndex].range) { return }
+            if let task = MarkdownTask(line) {
+                total += 1
+                if task.checked { done += 1 }
+            } else if let mark = Tasks.marker(of: line) {
+                total += 1
+                if mark == Tasks.done { done += 1 }
             }
         }
         return total > 0 ? (done, total) : nil
