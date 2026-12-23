@@ -332,7 +332,7 @@ final class FloatingNote: NSObject, NSWindowDelegate {
             let plainEscape = event.keyCode == 53 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
             // Let the input method cancel its marked text first.
             if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return event }
-            if MarkdownEditing.deleteLineShortcut.matches(event) { return event }
+            if MarkdownEditing.deleteToLineStartShortcut.matches(event) { return event }
             if plainEscape && (self.windowState.fullScreen || self.windowState.transitioning) {
                 if !self.windowState.transitioning { self.toggleFullScreen() }
                 return nil

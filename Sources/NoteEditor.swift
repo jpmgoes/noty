@@ -218,21 +218,21 @@ final class TaskTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if MarkdownEditing.deleteLineShortcut.matches(event), !hasMarkedText() {
-            deleteSelectedLines()
+        if MarkdownEditing.deleteToLineStartShortcut.matches(event), !hasMarkedText() {
+            deleteToLineStart()
             return
         }
         super.keyDown(with: event)
     }
 
-    func deleteSelectedLines() {
-        guard isEditable, let edit = MarkdownEditing.lineDeletion(in: string, selection: selectedRange()),
+    func deleteToLineStart() {
+        guard isEditable, let range = MarkdownEditing.rangeToDeleteBeforeCursor(in: string, selection: selectedRange()),
               let storage = textStorage else { return }
         breakUndoCoalescing()
-        guard shouldChangeText(in: edit.range, replacementString: "") else { return }
-        storage.replaceCharacters(in: edit.range, with: "")
+        guard shouldChangeText(in: range, replacementString: "") else { return }
+        storage.replaceCharacters(in: range, with: "")
         didChangeText()
-        setSelectedRange(NSRange(location: edit.caret, length: 0))
+        setSelectedRange(NSRange(location: range.location, length: 0))
         scrollRangeToVisible(selectedRange())
         breakUndoCoalescing()
     }

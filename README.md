@@ -107,7 +107,7 @@ Inside a note:
 | `⌘F` | find in note |
 | `⌘.` | cycle its colour |
 | `⌘T` | turn the current line into a task, or strip the checkbox off |
-| `⌘⌫` | delete the current line or all lines touched by the selection |
+| `⌘⌫` | delete the text from the cursor to the beginning of the line |
 | `⌘K` | turn selected text into a Markdown link |
 | `⇧⌘A` | archive the note you are looking at |
 | — | every shortcut here can be rebound in Settings |

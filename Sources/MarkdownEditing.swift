@@ -2,35 +2,22 @@ import AppKit
 import Carbon.HIToolbox
 
 enum MarkdownEditing {
-    static let deleteLineShortcut = Shortcut(keyCode: UInt32(kVK_Delete), modifiers: UInt32(cmdKey))
+    static let deleteToLineStartShortcut = Shortcut(keyCode: UInt32(kVK_Delete), modifiers: UInt32(cmdKey))
 
-    static func lineDeletion(in source: String, selection: NSRange) -> (range: NSRange, caret: Int)? {
+    static func rangeToDeleteBeforeCursor(in source: String, selection: NSRange) -> NSRange? {
         let text = source as NSString
         guard selection.location <= text.length,
-              selection.length <= text.length - selection.location, text.length > 0 else { return nil }
+              selection.length <= text.length - selection.location else { return nil }
 
-        let firstLine = text.lineRange(for: NSRange(location: selection.location, length: 0))
-        let lastLocation = selection.length == 0 ? selection.location : NSMaxRange(selection) - 1
-        var end = 0
-        var contentsEnd = 0
-        text.getLineStart(nil, end: &end, contentsEnd: &contentsEnd,
-                          for: NSRange(location: lastLocation, length: 0))
-        var start = firstLine.location
-        if end == contentsEnd, start > 0 {
+        var start = text.lineRange(for: NSRange(location: selection.location, length: 0)).location
+        if selection.length == 0, start == selection.location, start > 0 {
+            // At the beginning of a line, join it to the previous one.
             text.getLineStart(nil, end: nil, contentsEnd: &start,
                               for: NSRange(location: start - 1, length: 0))
         }
 
-        let range = NSRange(location: start, length: end - start)
-        guard range.length > 0 else { return nil }
-        let remaining = text.replacingCharacters(in: range, with: "") as NSString
-        var nextStart = 0
-        var nextEnd = 0
-        remaining.getLineStart(&nextStart, end: nil, contentsEnd: &nextEnd,
-                               for: NSRange(location: start, length: 0))
-        let column = selection.location - firstLine.location
-        let caret = min(nextStart + column, nextEnd)
-        return (range, caret < nextEnd ? remaining.rangeOfComposedCharacterSequence(at: caret).location : caret)
+        let end = NSMaxRange(selection)
+        return end > start ? NSRange(location: start, length: end - start) : nil
     }
 
     static func linkURL(_ input: String) -> URL? {

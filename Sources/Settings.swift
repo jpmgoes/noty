@@ -214,7 +214,7 @@ enum Settings {
     static var scDelete: Shortcut {
         get {
             let stored = shortcut("scDelete", default: .none)
-            return stored == MarkdownEditing.deleteLineShortcut ? .none : stored
+            return stored == MarkdownEditing.deleteToLineStartShortcut ? .none : stored
         }
         set { setShortcut("scDelete", newValue) }
     }

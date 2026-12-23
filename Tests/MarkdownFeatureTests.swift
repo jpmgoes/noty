@@ -1,24 +1,25 @@
 import AppKit
+import Carbon.HIToolbox
 
 enum MarkdownFeatureTests {
     static func run(_ check: (Bool, String) -> Void) {
         func deleting(_ value: String, at location: Int, length: Int = 0) -> String? {
-            guard let edit = MarkdownEditing.lineDeletion(in: value, selection: .init(location: location, length: length))
+            guard let range = MarkdownEditing.rangeToDeleteBeforeCursor(
+                in: value, selection: NSRange(location: location, length: length))
             else { return nil }
-            return (value as NSString).replacingCharacters(in: edit.range, with: "")
+            return (value as NSString).replacingCharacters(in: range, with: "")
         }
 
-        check(deleting("first\nsecond\nthird", at: 8) == "first\nthird", "delete the whole logical line")
-        check(deleting("first\nsecond", at: 12) == "first", "delete the preceding break at EOF")
-        check(deleting("first\n", at: 6) == "first", "delete the empty trailing line")
-        check(deleting("first\r\nsecond\r\nthird", at: 7) == "first\r\nthird", "preserve CRLF")
-        check(deleting("first\nsecond\nthird", at: 2, length: 11) == "third", "delete full lines intersecting selection")
-        check(deleting("first\nsecond\nthird", at: 2, length: 4) == "second\nthird",
-              "exclude the following line when selection ends at its start")
-        check(deleting("one", at: 1) == "", "deleting the only line keeps an empty editor")
-        check(deleting("", at: 0) == nil, "deleting a line in an empty note does nothing")
-        let caret = MarkdownEditing.lineDeletion(in: "ab\n👨‍👩‍👦", selection: .init(location: 1, length: 0))?.caret
-        check(caret == 0, "do not place caret inside an emoji")
+        check(deleting("first\nsecond\nthird", at: 8) == "first\ncond\nthird", "keep the suffix and surrounding lines")
+        check(deleting("first\nsecond", at: 12) == "first\n", "at end of note, preserve the preceding line break")
+        check(deleting("first\nsecond", at: 6) == "firstsecond", "at line start, join it to the previous line")
+        check(deleting("first\r\nsecond\r\nthird", at: 7) == "firstsecond\r\nthird", "join lines across CRLF")
+        check(deleting("first\n", at: 6) == "first", "join a trailing empty line to the previous line")
+        check(deleting("first\nsecond\nthird", at: 8, length: 2) == "first\nnd\nthird", "delete a selection and its line prefix")
+        check(deleting("first\nsecond\nthird", at: 2, length: 6) == "cond\nthird", "delete through the end of a multiline selection")
+        check(deleting("one", at: 0) == nil && deleting("", at: 0) == nil, "at the start of a note, do nothing")
+        check(deleting("🙂ok", at: 2) == "ok", "delete the whole emoji with a UTF-16 caret")
+        deleteShortcutAndUndo(check)
 
         let source = """
         # Heading
@@ -68,5 +69,43 @@ enum MarkdownFeatureTests {
         check(html.contains("<details><summary>Open</summary>"), "preview preserves ordinary GFM HTML")
         check(html.contains("&lt;style>"), "GFM tagfilter escapes disallowed tags")
         check(!GFM.html("<details>Body</details>").contains("<details>"), "safe preview fallback omits raw HTML")
+    }
+    private static func deleteShortcutAndUndo(_ check: (Bool, String) -> Void) {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let storage = NSTextStorage()
+        let layout = HidingLayoutManager()
+        let container = NSTextContainer(size: frame.size)
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        let view = TaskTextView(frame: frame, textContainer: container)
+        view.allowsUndo = true
+        window.contentView = view
+        guard let undo = view.undoManager else {
+            check(false, "editor must have an undo manager")
+            return
+        }
+        undo.groupsByEvent = false
+        let original = "first\nsecond\nthird"
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                     characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}",
+                                     isARepeat: false, keyCode: UInt16(kVK_Delete))!
+        for raw in [false, true] {
+            view.editsRawMarkdown = raw
+            view.string = original
+            view.setSelectedRange(NSRange(location: 8, length: 0))
+            undo.removeAllActions()
+            undo.beginUndoGrouping()
+            view.keyDown(with: event)
+            undo.endUndoGrouping()
+            check(view.string == "first\ncond\nthird", "Cmd+Backspace deletes only the line prefix")
+            check(view.selectedRange() == NSRange(location: 6, length: 0), "caret lands before the remainder")
+            undo.undo()
+            check(view.string == original, "one Undo restores the deleted text")
+        }
     }
 }

@@ -546,10 +546,10 @@ final class DeckController: NSObject {
                   let id = self.model.state.expandedID,
                   self.panel.isKeyWindow else { return event }
             self.noteActivity()
-            if MarkdownEditing.deleteLineShortcut.matches(event) {
+            if MarkdownEditing.deleteToLineStartShortcut.matches(event) {
                 guard let editor = self.panel.firstResponder as? TaskTextView,
                       !editor.hasMarkedText() else { return event }
-                editor.deleteSelectedLines()
+                editor.deleteToLineStart()
                 return nil
             }
 
